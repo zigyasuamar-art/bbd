@@ -180,21 +180,27 @@ function getBlobFromIDB(key: string): Promise<Blob | null> {
   }).catch(() => null);
 }
 
+const FALLBACK_IMAGES: Record<number, string> = {
+  1: "https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=600&auto=format&fit=crop&q=80", // Flower Princess
+  2: "https://images.unsplash.com/photo-1581403341630-a6e0b9d2d257?w=600&auto=format&fit=crop&q=80", // Sweet Birthday Cake
+  3: "https://images.unsplash.com/photo-1614085750266-905e8bfa1689?w=600&auto=format&fit=crop&q=80", // Golden Hour Floral
+  4: "https://images.unsplash.com/photo-1508214751196-bcfd4ca60f91?w=600&auto=format&fit=crop&q=80", // Cute B&W Teddy
+  5: "https://images.unsplash.com/photo-1516624683217-bf02fc6b6b7c?w=600&auto=format&fit=crop&q=80", // Comfy Pillow Talk
+  6: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=600&auto=format&fit=crop&q=80", // Pure Happiness
+  7: "https://images.unsplash.com/photo-1619194617062-5a61b9c6a049?w=600&auto=format&fit=crop&q=80"  // Hello Kitty Sweetheart
+};
+
+const FALLBACK_VIDEOS: Record<number, string> = {
+  1: "https://assets.mixkit.co/videos/preview/mixkit-young-woman-with-flowers-in-her-hair-4614-large.mp4",
+  2: "https://assets.mixkit.co/videos/preview/mixkit-curious-woman-with-glasses-looking-at-camera-40131-large.mp4"
+};
+
 export default function PolaroidGallery() {
   const [images, setImages] = useState<Record<number, string>>({});
   const [videos, setVideos] = useState<Record<number, string>>({});
-  const [dragOverImageId, setDragOverImageId] = useState<number | null>(null);
-  const [dragOverVideoId, setDragOverVideoId] = useState<number | null>(null);
   const [showHelperToast, setShowHelperToast] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
-  const [isLocked, setIsLocked] = useState<boolean>(true);
-  const [secretClickCount, setSecretClickCount] = useState<number>(0);
-  const [showUnlockModal, setShowUnlockModal] = useState<boolean>(false);
-  const [passcodeInput, setPasscodeInput] = useState<string>("");
-  const [passcodeError, setPasscodeError] = useState<string>("");
-
-  const imageInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
-  const videoInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  const isLocked = true;
 
   // Load saved images & videos from localStorage & IndexedDB on mount
   useEffect(() => {
@@ -234,37 +240,7 @@ export default function PolaroidGallery() {
     ).then(() => {
       setVideos(loadedVideos);
     });
-
-    // Start absolutely locked so no upload buttons show by default
-    setIsLocked(true);
   }, []);
-
-  const handleTitleClick = () => {
-    setSecretClickCount(prev => {
-      const next = prev + 1;
-      if (next >= 5) {
-        setPasscodeInput("");
-        setPasscodeError("");
-        setShowUnlockModal(true);
-        triggerToast("🔑 Owner Access Console: Tap Soniya's nickname to upload/unlock files! ✨");
-        return 0; // reset
-      }
-      return next;
-    });
-  };
-
-  const handleVerifyUnlock = () => {
-    const clean = passcodeInput.trim().toLowerCase();
-    if (clean === 'sonpapdi') {
-      setIsLocked(false);
-      setShowUnlockModal(false);
-      setPasscodeInput("");
-      setPasscodeError("");
-      triggerToast("👑 Owner Portal Unlocked! Tap any card/video to upload. 🥳");
-    } else {
-      setPasscodeError("❌ Inappropriate keys. Please try Soniya's special sweet nickname!");
-    }
-  };
 
   // Display a custom temporary floating toast
   const triggerToast = (msg: string) => {
@@ -275,106 +251,6 @@ export default function PolaroidGallery() {
     }, 4000);
   };
 
-  // Canvas Image Compression before saving to localStorage and IDB
-  const compressAndSaveImage = (id: number, file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const MAX_WIDTH = 500; // Limit image bounds to save quota
-        let width = img.width;
-        let height = img.height;
-
-        if (width > MAX_WIDTH) {
-          height = Math.round((height * MAX_WIDTH) / width);
-          width = MAX_WIDTH;
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          // Compress to JPEG with 0.65 quality
-          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.65);
-          
-          setImages(prev => ({ ...prev, [id]: compressedDataUrl }));
-          try {
-            localStorage.setItem(`soniya_memory_photo_${id}`, compressedDataUrl);
-          } catch (err) {
-            console.warn("Storage quota limit reached for localStorage", err);
-          }
-
-          saveToIDB(`soniya_memory_photo_idb_${id}`, compressedDataUrl)
-            .then(() => {
-              triggerToast(`Photo added successfully to "${MEMORIES.find(m => m.id === id)?.title}"!`);
-            })
-            .catch((err) => {
-              console.error("IDB save error", err);
-              triggerToast("Photo saved locally in current session!");
-            });
-        }
-      };
-      img.src = e.target?.result as string;
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleImageFileChange = (id: number, file: File | undefined) => {
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      triggerToast("Oops! Please upload an image file (e.g., JPG, PNG).");
-      return;
-    }
-    compressAndSaveImage(id, file);
-  };
-
-  const handleVideoFileChange = (id: number, file: File | undefined) => {
-    if (!file) return;
-    if (!file.type.startsWith('video/')) {
-      triggerToast("Oops! Please upload a video file (e.g., MP4, MOV).");
-      return;
-    }
-
-    saveBlobToIDB(`soniya_memory_video_${id}`, file)
-      .then(() => {
-        const videoUrl = URL.createObjectURL(file);
-        setVideos(prev => ({ ...prev, [id]: videoUrl }));
-        triggerToast(`Soniya's video saved perfectly in IndexedDB Slot ${id}! Play it now! 🍿`);
-      })
-      .catch((err) => {
-        console.error("Failed to save video to IDB", err);
-        const videoUrl = URL.createObjectURL(file);
-        setVideos(prev => ({ ...prev, [id]: videoUrl }));
-        triggerToast("Video loaded! (Saved in-memory only)");
-      });
-  };
-
-  const clearImage = (id: number, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setImages(prev => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-    localStorage.removeItem(`soniya_memory_photo_${id}`);
-    deleteFromIDB(`soniya_memory_photo_idb_${id}`);
-    triggerToast("Photo removed. Back to lovely illustration!");
-  };
-
-  const clearVideo = (id: number, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setVideos(prev => {
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-    deleteFromIDB(`soniya_memory_video_${id}`);
-    triggerToast("Video slot cleared. Feel free to re-upload anytime.");
-  };
-
   return (
     <div id="polaroid-scrapbook-gallery" className="w-full max-w-5xl mx-auto py-12 px-2 sm:px-4">
       {/* Gallery Header */}
@@ -383,53 +259,18 @@ export default function PolaroidGallery() {
           Interactive Scrapbook 🌸
         </span>
         
-        {/* Hidden 5-click bypass on Title */}
+        {/* Static secured title */}
         <h3 
-          onClick={handleTitleClick}
-          className="text-3xl md:text-5xl font-cursive font-bold text-brand-dark mb-4 drop-shadow-sm select-none cursor-default active:scale-98 transition-transform inline-block px-4 py-1 rounded-xl hover:bg-brand-rose/5"
+          className="text-3xl md:text-5xl font-cursive font-bold text-brand-dark mb-4 drop-shadow-sm select-none cursor-default inline-block px-4 py-1 rounded-xl"
           title="Soniya's Personal Gallery"
         >
           Soniya's Personal Gallery ❤️
         </h3>
-        
-        {/* Secret Developer/Owner Portal Bar */}
-        {!isLocked && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="mb-8 p-5 bg-amber-50 border-3 border-dashed border-amber-500 rounded-3xl max-w-xl mx-auto text-center shadow-md animate-pulse"
-          >
-            <div className="flex items-center justify-center gap-2 mb-2">
-              <Sparkles className="h-4 w-4 text-amber-600" />
-              <span className="font-sans text-[11px] font-bold text-amber-800 uppercase tracking-widest">
-                👑 ACTIVE OWNER PORTAL UNLOCKED 👑
-              </span>
-              <Sparkles className="h-4 w-4 text-amber-600" />
-            </div>
-            <p className="font-sans text-xs text-amber-700 font-semibold mb-3">
-              You can now click any card or video slot below to upload your personal photos and videos! They will save persistently in your browser's IndexedDB.
-            </p>
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => {
-                setIsLocked(true);
-                triggerToast("🔒 Owner Portal closed. Gallery locked and secured successfully!");
-              }}
-              className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-sans text-xs font-bold rounded-full border-2 border-brand-dark cursor-pointer shadow-md transition-colors"
-            >
-              🔒 Complete Uploads & LOCK NOW
-            </motion.button>
-          </motion.div>
-        )}
 
         <p className="font-handwritten text-lg md:text-xl text-brand-deep max-w-lg mx-auto text-center leading-relaxed">
           Sweet visual chronicles of our lovely princess, Soniya!
           <strong className="block text-brand-dark mt-2.5 text-xs font-sans bg-brand-light/40 py-2 px-4 rounded-2xl border border-dashed border-brand-rose">
-            {isLocked 
-              ? "🔒 Gallery is permanently protected to keep your sweet moments safe!"
-              : "👉 Tap on any card or box below to upload the matching photo/video of Soniya!"
-            }
+            🔒 Gallery is permanently protected to keep your sweet moments safe!
           </strong>
         </p>
       </div>
@@ -437,8 +278,8 @@ export default function PolaroidGallery() {
       {/* Grid of Polaroid Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 gap-y-10 mb-16">
         {MEMORIES.map((card, idx) => {
-          const hasImage = !!images[card.id];
-          const isDragging = dragOverImageId === card.id;
+          const currentImage = images[card.id] || FALLBACK_IMAGES[card.id];
+          const hasImage = !!currentImage;
 
           return (
             <motion.div
@@ -447,46 +288,9 @@ export default function PolaroidGallery() {
               whileInView={{ opacity: 1, y: 0, scale: 1 }}
               viewport={{ once: true, margin: "-50px" }}
               transition={{ delay: idx * 0.08, type: 'spring', stiffness: 90, damping: 14 }}
-              className={`relative bg-white border-2 border-brand-dark p-3 pb-7 rounded-sm shadow-md max-w-[250px] w-full mx-auto flex flex-col justify-between select-none transition-all duration-200 ${
-                isLocked ? 'cursor-default' : 'cursor-pointer hover:border-brand-deep hover:scale-[1.01]'
-              } ${
-                isDragging && !isLocked ? 'bg-brand-light/40 border-dashed scale-102 border-brand-deep' : ''
-              }`}
+              className="relative bg-white border-2 border-brand-dark p-3 pb-7 rounded-sm shadow-md max-w-[250px] w-full mx-auto flex flex-col justify-between select-none transition-all duration-200 cursor-default hover:border-brand-deep group"
               style={{ rotate: `${card.tilt}deg` }}
-              onClick={() => {
-                if (isLocked) {
-                  triggerToast("💖 Soniya's precious memory card is beautifully protected! ✨");
-                  return;
-                }
-                imageInputRefs.current[card.id]?.click();
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                if (!isLocked) {
-                  setDragOverImageId(card.id);
-                }
-              }}
-              onDragLeave={() => setDragOverImageId(null)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOverImageId(null);
-                if (isLocked) {
-                  return;
-                }
-                const file = e.dataTransfer.files?.[0];
-                handleImageFileChange(card.id, file);
-              }}
             >
-              {/* Invisible file input */}
-              <input
-                type="file"
-                ref={el => { imageInputRefs.current[card.id] = el }}
-                accept="image/*"
-                className="hidden"
-                disabled={isLocked}
-                onChange={(e) => handleImageFileChange(card.id, e.target.files?.[0])}
-              />
-
               {/* Tape decor */}
               <div
                 className="absolute -top-3.5 left-1/2 -translate-x-1/2 w-20 h-6 bg-brand-light/90 border border-brand-rose/60 rounded shadow-xs z-20 flex items-center justify-center font-sans text-[8px] font-bold text-brand-dark opacity-90 tracking-widest uppercase pointer-events-none"
@@ -498,107 +302,71 @@ export default function PolaroidGallery() {
               {/* Photo Box Area */}
               <div className="relative w-full aspect-square bg-[#FEFBFB] border border-brand-rose/40 rounded overflow-hidden flex items-center justify-center p-2 mb-3">
                 {hasImage ? (
-                  // User Uploaded Real Image
+                  // Real Image (Either customized or beautiful fallback)
                   <div className="relative w-full h-full overflow-hidden rounded-xs">
                     <img
-                      src={images[card.id]}
+                      src={currentImage}
                       alt={card.title}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover select-none transition-transform duration-300 group-hover:scale-105"
+                      className={`w-full h-full object-cover select-none transition-transform duration-300 group-hover:scale-105 ${
+                        card.illustrationType === 'teddy-filter' ? 'grayscale contrast-110' : ''
+                      }`}
                     />
 
-                    {/* Quick Delete overlay button */}
-                    {!isLocked && (
-                      <button
-                        onClick={(e) => clearImage(card.id, e)}
-                        title="Delete photo"
-                        className="absolute top-1.5 right-1.5 h-6 w-6 bg-white/90 border border-brand-dark text-brand-dark rounded-full flex items-center justify-center cursor-pointer shadow-xs hover:bg-brand-rose hover:text-white transition-colors"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                    {/* Highly polished filter overlays directly on top of the portrait photo */}
+                    {card.illustrationType === 'flower-crown' && (
+                      <div className="absolute top-1 left-0 right-0 flex justify-center pointer-events-none drop-shadow">
+                        <span className="text-base animate-bounce" style={{ animationDuration: '3.5s' }}>🌸👑🌸</span>
+                      </div>
                     )}
-                    
+                    {card.illustrationType === 'birthday-cake' && (
+                      <div className="absolute inset-0 pointer-events-none">
+                        <div className="absolute bottom-2 right-2 bg-white/95 border border-brand-rose px-1.5 py-0.5 rounded-md text-[9px] font-bold text-brand-deep flex items-center gap-0.5 shadow-xs animate-pulse">
+                          <span>🎂 Wish ✨</span>
+                        </div>
+                        <div className="absolute top-1.5 right-1.5 text-base animate-bounce" style={{ animationDuration: '4s' }}>🦋</div>
+                      </div>
+                    )}
+                    {card.illustrationType === 'floral-vibes' && (
+                      <div className="absolute inset-0 pointer-events-none flex items-end justify-center pb-2">
+                        <span className="bg-brand-rose/40 text-[8px] uppercase tracking-widest text-[#880E4F] font-bold px-1.5 py-0.5 rounded backdrop-blur-[1px]">🌷 Floral Vibes</span>
+                      </div>
+                    )}
+                    {card.illustrationType === 'teddy-filter' && (
+                      <div className="absolute inset-0 pointer-events-none">
+                        <div className="absolute -top-1 left-2.5 text-base drop-shadow-sm filter hue-rotate-15">🧸</div>
+                        <div className="absolute -top-1 right-2.5 text-base drop-shadow-sm filter hue-rotate-15">🧸</div>
+                      </div>
+                    )}
+                    {card.illustrationType === 'pillow-talk' && (
+                      <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+                        <Heart className="h-4 w-4 text-brand-rose fill-brand-rose animate-pulse" />
+                      </div>
+                    )}
+                    {card.illustrationType === 'golden-hair' && (
+                      <div className="absolute inset-0 pointer-events-none">
+                        <Sparkles className="h-5 w-5 text-yellow-400 fill-current absolute top-2 right-2 animate-pulse" style={{ animationDuration: '2.5s' }} />
+                        <Sparkles className="h-4 w-4 text-yellow-400 fill-current absolute bottom-2 left-2 animate-ping" />
+                      </div>
+                    )}
+                    {card.illustrationType === 'pink-bow' && (
+                      <div className="absolute -top-1.5 -right-1 pointer-events-none scale-75 drop-shadow">
+                        <PinkBowSVG className="w-10 h-8 text-brand-rose" />
+                      </div>
+                    )}
+
                     {/* Real Image Tag Overlay */}
                     <div className="absolute bottom-1 left-1 bg-brand-deep/80 text-white font-sans text-[7px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded-sm">
                       Soniya Real 💖
                     </div>
                   </div>
                 ) : (
-                  // Custom Vector Placeholder explaining the visual
+                  // Custom Vector Placeholder
                   <div className="relative w-full h-full flex flex-col items-center justify-center text-center p-2">
-                    {/* High-fidelity Hand-drawn Cute Theme SVG Graphics */}
-                    {card.illustrationType === 'flower-crown' && (
-                      <div className="w-16 h-16 flex items-center justify-center text-brand-deep opacity-80">
-                        <HelloKittySVG variant="face" className="w-14 h-14" />
-                      </div>
-                    )}
-                    {card.illustrationType === 'birthday-cake' && (
-                      <HelloKittySVG variant="cake" className="w-16 h-16" />
-                    )}
-                    {card.illustrationType === 'floral-vibes' && (
-                      <div className="w-16 h-16 flex items-center justify-center">
-                        <svg viewBox="0 0 100 100" className="w-14 h-14 fill-brand-rose stroke-brand-dark" strokeWidth="2">
-                          <circle cx="50" cy="50" r="16" fill="#FFF2F4"/>
-                          <circle cx="34" cy="50" r="12"/>
-                          <circle cx="66" cy="50" r="12"/>
-                          <circle cx="50" cy="34" r="12"/>
-                          <circle cx="50" cy="66" r="12"/>
-                          <circle cx="50" cy="50" r="8" fill="#F8BBD0"/>
-                        </svg>
-                      </div>
-                    )}
-                    {card.illustrationType === 'teddy-filter' && (
-                      <div className="w-16 h-16 flex items-center justify-center text-amber-800">
-                        <svg viewBox="0 0 100 100" className="w-14 h-14" fill="#E4C1F9" stroke="#880E4F" strokeWidth="3">
-                          <circle cx="30" cy="35" r="14" />
-                          <circle cx="70" cy="35" r="14" />
-                          <circle cx="50" cy="55" r="28" />
-                          <circle cx="38" cy="52" r="3" fill="#000" />
-                          <circle cx="62" cy="52" r="3" fill="#000" />
-                          <ellipse cx="50" cy="62" rx="6" ry="4" fill="#F8BBD0" />
-                        </svg>
-                      </div>
-                    )}
-                    {card.illustrationType === 'pillow-talk' && (
-                      <div className="w-16 h-16 flex items-center justify-center">
-                        <svg viewBox="0 0 100 100" className="w-14 h-14" fill="#FFC0CB" stroke="#880E4F" strokeWidth="3">
-                          <rect x="15" y="25" width="70" height="50" rx="10" />
-                          <path d="M15 50 Q50 35, 85 50" fill="none" />
-                          <Heart className="h-6 w-6 text-brand-deep fill-current absolute top-[44%] left-[36%]" />
-                        </svg>
-                      </div>
-                    )}
-                    {card.illustrationType === 'golden-hair' && (
-                      <div className="w-16 h-16 flex items-center justify-center">
-                        <Sparkles className="h-10 w-10 text-yellow-500 fill-current animate-pulse" />
-                      </div>
-                    )}
-                    {card.illustrationType === 'pink-bow' && (
-                      <div className="w-16 h-16 flex items-center justify-center">
-                        <PinkBowSVG className="w-14 h-10" />
-                      </div>
-                    )}
-
-                    <div className="mt-1 flex flex-col items-center">
-                      <span className="text-[9px] font-bold font-sans text-brand-deep uppercase tracking-widest mt-1">
-                        Placeholder Illustration
-                      </span>
-                      <p className="text-[8px] text-brand-dark/60 font-semibold px-2 leading-tight mt-1 truncate max-w-[120px]">
-                        {card.description}
-                      </p>
-                      
-                      {/* Upload Guide Button tag */}
-                      {!isLocked ? (
-                        <span className="mt-2 inline-flex items-center gap-1 px-1.5 py-0.5 bg-brand-light border border-brand-rose rounded-full text-[8px] font-bold text-brand-deep tracking-wide group-hover:bg-brand-rose group-hover:text-white transition-colors">
-                          <Upload className="h-2 w-2" />
-                          <span>Upload Photo 📸</span>
-                        </span>
-                      ) : (
-                        <span className="mt-2 inline-flex items-center gap-1 px-1.5 py-0.5 bg-gray-100 border border-gray-300 rounded-full text-[8px] font-bold text-gray-400 tracking-wide">
-                          <span>🔒 Memories Protected</span>
-                        </span>
-                      )}
-                    </div>
+                    <Sparkles className="h-6 w-6 text-brand-rose animate-bounce" />
+                    <span className="text-[9px] font-bold font-sans text-brand-deep uppercase tracking-widest mt-1">
+                      Happy Memory
+                    </span>
                   </div>
                 )}
 
@@ -656,41 +424,14 @@ export default function PolaroidGallery() {
         {/* Video Slots Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 relative z-10 w-full max-w-4xl mx-auto">
           {VIDEO_SLOTS.map((slot) => {
-            const hasVideo = !!videos[slot.id];
-            const isDragging = dragOverVideoId === slot.id;
+            const currentVideo = videos[slot.id] || FALLBACK_VIDEOS[slot.id];
+            const hasVideo = !!currentVideo;
 
             return (
               <div 
                 key={slot.id}
-                className={`relative bg-linear-to-tr ${slot.colorTheme} border-2 border-brand-dark p-4 rounded-xl shadow-sm flex flex-col justify-between items-center text-center transition-all duration-200 ${
-                  isDragging && !isLocked ? 'bg-orange-100/50 border-dashed scale-102 border-brand-deep' : 'hover:scale-[1.01]'
-                }`}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (!isLocked) {
-                    setDragOverVideoId(slot.id);
-                  }
-                }}
-                onDragLeave={() => setDragOverVideoId(null)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOverVideoId(null);
-                  if (isLocked) {
-                    return;
-                  }
-                  const file = e.dataTransfer.files?.[0];
-                  handleVideoFileChange(slot.id, file);
-                }}
+                className={`relative bg-linear-to-tr ${slot.colorTheme} border-2 border-brand-dark p-4 rounded-xl shadow-sm flex flex-col justify-between items-center text-center transition-all duration-200 hover:scale-[1.01]`}
               >
-                <input
-                  type="file"
-                  id={`video-upload-input-${slot.id}`}
-                  accept="video/*"
-                  className="hidden"
-                  disabled={isLocked}
-                  onChange={(e) => handleVideoFileChange(slot.id, e.target.files?.[0])}
-                />
-
                 <div className="w-full flex items-center justify-between border-b pb-2 mb-3 border-brand-dark/20">
                   <div className="flex items-center gap-1">
                     <Video className="h-4 w-4 text-brand-deep" />
@@ -698,38 +439,19 @@ export default function PolaroidGallery() {
                       REEL SLOT {slot.id}
                     </span>
                   </div>
-                  {hasVideo && !isLocked && (
-                    <button
-                      onClick={(e) => clearVideo(slot.id, e)}
-                      title="Clear Video"
-                      className="px-2 py-0.5 bg-white border border-brand-dark text-brand-dark hover:bg-brand-rose hover:text-white rounded-md text-[8px] font-bold font-sans cursor-pointer transition-colors flex items-center gap-1"
-                    >
-                      <Trash2 className="h-2 w-2" />
-                      <span>Reset</span>
-                    </button>
-                  )}
                 </div>
 
                 {/* Video Playback Stage */}
                 <div className="w-full aspect-video bg-black/95 rounded-xl overflow-hidden border-2 border-brand-dark shadow-inner relative flex items-center justify-center">
                   {hasVideo ? (
                     <video 
-                      src={videos[slot.id]} 
+                      src={currentVideo} 
                       controls 
                       className="w-full h-full object-contain rounded-lg"
                       playsInline
                     />
                   ) : (
-                    <div 
-                      className="absolute inset-0 flex flex-col items-center justify-center p-4 select-none"
-                      onClick={() => {
-                        if (isLocked) {
-                          triggerToast("🍿 Soniya's personal vlogs are locked to remain secure! ✨");
-                          return;
-                        }
-                        document.getElementById(`video-upload-input-${slot.id}`)?.click();
-                      }}
-                    >
+                    <div className="absolute inset-0 flex flex-col items-center justify-center p-4 select-none">
                       <motion.div
                         animate={{ scale: [1, 1.1, 1] }}
                         transition={{ repeat: Infinity, duration: 3 }}
@@ -739,22 +461,8 @@ export default function PolaroidGallery() {
                       </motion.div>
 
                       <p className="font-sans text-xs font-bold text-white tracking-wide uppercase">
-                        {isLocked ? "🎥 Reel Protected" : "Drag or Upload Soniya's Video"}
+                        🎥 Reel Protected
                       </p>
-                      <p className="font-sans text-[9px] text-white/70 px-4 mt-1 leading-tight line-clamp-2">
-                        {slot.description}
-                      </p>
-                      
-                      {!isLocked ? (
-                        <span className="mt-4 px-3 py-1 bg-brand-rose border-2 border-brand-dark text-white rounded-full font-sans text-[9px] font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-md">
-                          <Upload className="h-2.5 w-2.5" /> 
-                          <span>Choose Video File</span>
-                        </span>
-                      ) : (
-                        <span className="mt-4 px-3 py-1 bg-neutral-900/80 border border-neutral-700 text-gray-400 rounded-full font-sans text-[9px] font-bold uppercase tracking-wider flex items-center gap-1">
-                          <span>🔒 Live Stream Secured</span>
-                        </span>
-                      )}
                     </div>
                   )}
                 </div>
@@ -792,78 +500,6 @@ export default function PolaroidGallery() {
             <div className="h-2 w-2 rounded-full bg-brand-rose animate-ping shrink-0" />
             <p className="leading-snug">{toastMessage}</p>
           </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* custom Unlock password modal */}
-      <AnimatePresence>
-        {showUnlockModal && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white border-4 border-brand-dark rounded-3xl p-6 max-w-sm w-full shadow-2xl relative text-center"
-            >
-              {/* Close Button */}
-              <button
-                onClick={() => setShowUnlockModal(false)}
-                className="absolute top-4 right-4 h-7 w-7 rounded-full border border-brand-dark bg-white hover:bg-brand-light text-brand-dark font-sans text-xs font-bold cursor-pointer flex items-center justify-center"
-              >
-                ✕
-              </button>
-
-              <div className="w-12 h-12 mx-auto bg-brand-light border-2 border-brand-dark rounded-full flex items-center justify-center text-brand-deep mb-3 animate-bounce">
-                <Gift className="h-6 w-6" />
-              </div>
-
-              <h4 className="text-xl font-cursive font-bold text-brand-dark mb-1">
-                Unlock Soniya's Gallery
-              </h4>
-              <p className="font-handwritten text-sm text-brand-deep mb-4 leading-normal">
-                Enter her cute nickname in bracket (hint: starts with "son...") to prove you have keys to her heart! 💖
-              </p>
-
-              <div className="space-y-3">
-                <input
-                  type="password"
-                  placeholder="Enter secret nickname..."
-                  value={passcodeInput}
-                  onChange={(e) => {
-                    setPasscodeInput(e.target.value);
-                    setPasscodeError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      handleVerifyUnlock();
-                    }
-                  }}
-                  className="w-full px-4 py-2 border-2 border-brand-dark rounded-full text-center text-brand-dark font-sans text-sm focus:outline-none focus:ring-2 focus:ring-brand-rose bg-[#FFF9FA]"
-                />
-
-                {passcodeError && (
-                  <p className="text-[11px] font-sans font-bold text-brand-rose">
-                    {passcodeError}
-                  </p>
-                )}
-
-                <div className="flex gap-2 justify-center pt-2">
-                  <button
-                    onClick={() => setShowUnlockModal(false)}
-                    className="px-4 py-2 border-2 border-brand-dark bg-white hover:bg-brand-light text-brand-dark font-sans text-xs font-bold rounded-full cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleVerifyUnlock}
-                    className="px-5 py-2 border-2 border-brand-dark bg-brand-deep hover:bg-brand-dark text-white font-sans text-xs font-bold rounded-full cursor-pointer shadow-md"
-                  >
-                    Unlock Memories ✨
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          </div>
         )}
       </AnimatePresence>
     </div>

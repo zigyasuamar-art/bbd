@@ -166,38 +166,41 @@ export default function App() {
                 {/* Proposal Buttons Stage */}
                 <div
                   id="ask-buttons-container"
-                  className="flex flex-col sm:flex-row items-center justify-center gap-6 min-h-[220px] w-full relative"
+                  className="flex flex-row items-center justify-center gap-12 sm:gap-16 min-h-[160px] w-full relative"
                 >
-                  {/* YES BUTTON */}
-                  <motion.button
-                    id="yes-btn-proposal"
-                    onClick={handleYesClick}
-                    whileHover={{ scale: 1.15, rotate: 1 }}
-                    whileTap={{ scale: 0.95 }}
-                    className="order-1 sm:order-none z-10 px-8 py-4 bg-brand-deep hover:bg-brand-dark text-white font-sans text-lg font-bold rounded-full shadow-lg border-2 border-brand-dark cursor-pointer flex items-center gap-2 transform transition-colors tracking-wide"
-                  >
-                    <span>Yes, I Do! 💖</span>
-                  </motion.button>
+                  {/* YES BUTTON CONTAINER BLOCK - Left Side */}
+                  <div className="w-1/2 flex justify-end pr-2 sm:pr-4">
+                    <motion.button
+                      id="yes-btn-proposal"
+                      onClick={handleYesClick}
+                      whileHover={{ scale: 1.15, rotate: 1 }}
+                      whileTap={{ scale: 0.95 }}
+                      className="z-10 px-6 py-3.5 sm:px-8 sm:py-4 bg-brand-deep hover:bg-brand-dark text-white font-sans text-base sm:text-lg font-bold rounded-full shadow-lg border-2 border-brand-dark cursor-pointer flex items-center justify-center gap-2 transform transition-colors tracking-wide"
+                    >
+                      <span>Yes 💖</span>
+                    </motion.button>
+                  </div>
 
-                  {/* RUNNING NO BUTTON */}
-                  <motion.button
-                    id="no-btn-proposal"
-                    onMouseEnter={handleEscapeNoButton}
-                    onTouchStart={handleEscapeNoButton}
-                    animate={{
-                      x: noBtnState.x,
-                      y: noBtnState.y
-                    }}
-                    transition={{ type: 'spring', damping: 10, stiffness: 200 }}
-                    style={{ position: 'absolute' }}
-                    className="z-20 px-6 py-3.5 bg-white text-brand-dark font-sans text-sm font-semibold rounded-full shadow-md border-2 border-brand-dark cursor-default select-none focus:outline-none"
-                  >
-                    <span>
-                      {noBtnState.escapes < escapeMessages.length 
-                        ? escapeMessages[noBtnState.escapes] 
-                        : escapeMessages[escapeMessages.length - 1]}
-                    </span>
-                  </motion.button>
+                  {/* NO BUTTON CONTAINER BLOCK - Right Side */}
+                  <div className="w-1/2 flex justify-start pl-2 sm:pl-4 relative h-[70px]">
+                    <motion.button
+                      id="no-btn-proposal"
+                      onMouseEnter={handleEscapeNoButton}
+                      onTouchStart={handleEscapeNoButton}
+                      animate={{
+                        x: noBtnState.x,
+                        y: noBtnState.y
+                      }}
+                      transition={{ type: 'spring', damping: 12, stiffness: 220 }}
+                      className="absolute left-2 sm:left-4 top-2 z-20 px-5 py-3 bg-white text-brand-dark font-sans text-xs sm:text-sm font-semibold rounded-full shadow-md border-2 border-brand-dark cursor-default select-none focus:outline-none whitespace-nowrap"
+                    >
+                      <span>
+                        {noBtnState.escapes < escapeMessages.length 
+                          ? escapeMessages[noBtnState.escapes] 
+                          : escapeMessages[escapeMessages.length - 1]}
+                      </span>
+                    </motion.button>
+                  </div>
                 </div>
 
                 {/* Playful counters */}

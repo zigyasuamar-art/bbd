@@ -28,19 +28,15 @@ export default function SurpriseLetter({ onOpened }: SurpriseLetterProps) {
     }, 1200);
   };
 
-  const letterText = `My beautiful Soniya, ❤️
+  const letterText = `My beautiful Soniya (sonpapdi), ❤️
 
-Happy Birthday to the love of my life, my absolute favorite person, and my sweetest dream come true! 🎂🌸
+Happy birthday Soniya! I will always be there for you, always forever and ever. 🎂✨
 
-From the moment you entered my life, you turned my world into a paradise of pink, filled with love and laughter. Your sweet smile, your kind eyes, and your beautiful soul make me fall in love with you more and more every single day. 
+I never thought ki ek pyara sa ajnabi aadmi mere life ka best part ban jayega... 🥺💖 thank you for being my sonpapdi (sonpapdi) 🌷💗.
 
-You are my Hello Kitty helper, my daily bundle of joy, and my safe haven. Having you by my side is the greatest blessing I could ever ask for. On your special day, I wish you endless happiness, beautiful miracles, and that all your dreams fly high like balloons.
+I don't have any words to express my feelings. Tumhari wajah se aur bhi accha ban gaya hoon, kyunki tum jo itni acchi aur sweet ho! 🌸
 
-I promise to hold your hand through every season of life, to dry your tears, and to keep you smiling forever.
-
-Happy Birthday, My Love, My Wife, My Everything! 💖
-
-With all my heart, I love you forever and always. 💕`;
+I love you forever and ever! 💕`;
 
   return (
     <div id="envelope-ceremony-section" className="flex flex-col items-center justify-center min-h-[450px] py-6 px-4">

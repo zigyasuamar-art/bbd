@@ -1,0 +1,6 @@
+{
+  "name": "Soniya's Birthday Surprise",
+  "description": "A beautiful pink Hello Kitty romantic birthday surprise website for Soniya.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

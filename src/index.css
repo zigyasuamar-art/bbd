@@ -1,0 +1,32 @@
+@import url('https://fonts.googleapis.com/css2?family=Caveat:wght@400;600;700&family=Comfortaa:wght@400;600;700&family=Sacramento&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --color-brand-light: #FFD1DC;
+  --color-brand-baby: #FFC0CB;
+  --color-brand-rose: #F8BBD0;
+  --color-brand-deep: #D81B60;
+  --color-brand-dark: #880E4F;
+  
+  --font-cursive: "Sacramento", cursive;
+  --font-handwritten: "Caveat", cursive;
+  --font-sans: "Comfortaa", sans-serif;
+}
+
+@layer utilities {
+  .sparkle-slow {
+    animation: floatingSparkle 3s ease-in-out infinite;
+  }
+}
+
+@keyframes floatingSparkle {
+  0%, 100% {
+    transform: translateY(0px) scale(0.8);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translateY(-10px) scale(1.2);
+    opacity: 0.9;
+  }
+}
+

@@ -107,6 +107,79 @@ const VIDEO_SLOTS: VideoCard[] = [
   }
 ];
 
+// Simple self-contained IndexedDB loader for videos and high quality photos
+const DB_NAME = 'SoniyaMemoriesDB';
+const STORE_NAME = 'media';
+
+function getIDBStore(mode: IDBTransactionMode): Promise<{ store: IDBObjectStore, transaction: IDBTransaction }> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction(STORE_NAME, mode);
+      const store = transaction.objectStore(STORE_NAME);
+      resolve({ store, transaction });
+    };
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function saveToIDB(key: string, data: string): Promise<void> {
+  return getIDBStore('readwrite').then(({ store }) => {
+    return new Promise((resolve, reject) => {
+      const req = store.put(data, key);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  });
+}
+
+function getFromIDB(key: string): Promise<string | null> {
+  return getIDBStore('readonly').then(({ store }) => {
+    return new Promise<string | null>((resolve, reject) => {
+      const req = store.get(key);
+      req.onsuccess = () => resolve((req.result as string) || null);
+      req.onerror = () => reject(req.error);
+    });
+  }).catch(() => null);
+}
+
+function deleteFromIDB(key: string): Promise<void> {
+  return getIDBStore('readwrite').then(({ store }) => {
+    return new Promise<void>((resolve, reject) => {
+      const req = store.delete(key);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  });
+}
+
+function saveBlobToIDB(key: string, blob: Blob): Promise<void> {
+  return getIDBStore('readwrite').then(({ store }) => {
+    return new Promise<void>((resolve, reject) => {
+      const req = store.put(blob, key);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  });
+}
+
+function getBlobFromIDB(key: string): Promise<Blob | null> {
+  return getIDBStore('readonly').then(({ store }) => {
+    return new Promise<Blob | null>((resolve, reject) => {
+      const req = store.get(key);
+      req.onsuccess = () => resolve((req.result as Blob) || null);
+      req.onerror = () => reject(req.error);
+    });
+  }).catch(() => null);
+}
+
 export default function PolaroidGallery() {
   const [images, setImages] = useState<Record<number, string>>({});
   const [videos, setVideos] = useState<Record<number, string>>({});
@@ -114,7 +187,8 @@ export default function PolaroidGallery() {
   const [dragOverVideoId, setDragOverVideoId] = useState<number | null>(null);
   const [showHelperToast, setShowHelperToast] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
-  const [isLocked, setIsLocked] = useState<boolean>(false);
+  const [isLocked, setIsLocked] = useState<boolean>(true);
+  const [secretClickCount, setSecretClickCount] = useState<number>(0);
   const [showUnlockModal, setShowUnlockModal] = useState<boolean>(false);
   const [passcodeInput, setPasscodeInput] = useState<string>("");
   const [passcodeError, setPasscodeError] = useState<string>("");
@@ -122,34 +196,73 @@ export default function PolaroidGallery() {
   const imageInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
   const videoInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
-  // Load saved images from localStorage on mount (compressed)
+  // Load saved images & videos from localStorage & IndexedDB on mount
   useEffect(() => {
     const loadedImages: Record<number, string> = {};
+    // Load from localStorage
     MEMORIES.forEach(m => {
       const saved = localStorage.getItem(`soniya_memory_photo_${m.id}`);
       if (saved) {
         loadedImages[m.id] = saved;
       }
     });
-    setImages(loadedImages);
 
-    const savedLock = localStorage.getItem('soniya_gallery_locked');
-    if (savedLock === 'true') {
-      setIsLocked(true);
-    }
+    // Load from IndexedDB as backup/higher capacity
+    Promise.all(
+      MEMORIES.map(m =>
+        getFromIDB(`soniya_memory_photo_idb_${m.id}`).then(idbSaved => {
+          if (idbSaved) {
+            loadedImages[m.id] = idbSaved;
+          }
+        })
+      )
+    ).then(() => {
+      setImages({ ...loadedImages });
+    });
+
+    // Load videos from IndexedDB persistently
+    const loadedVideos: Record<number, string> = {};
+    Promise.all(
+      VIDEO_SLOTS.map(v =>
+        getBlobFromIDB(`soniya_memory_video_${v.id}`).then(blob => {
+          if (blob) {
+            const url = URL.createObjectURL(blob);
+            loadedVideos[v.id] = url;
+          }
+        })
+      )
+    ).then(() => {
+      setVideos(loadedVideos);
+    });
+
+    // Start absolutely locked so no upload buttons show by default
+    setIsLocked(true);
   }, []);
+
+  const handleTitleClick = () => {
+    setSecretClickCount(prev => {
+      const next = prev + 1;
+      if (next >= 5) {
+        setPasscodeInput("");
+        setPasscodeError("");
+        setShowUnlockModal(true);
+        triggerToast("🔑 Owner Access Console: Tap Soniya's nickname to upload/unlock files! ✨");
+        return 0; // reset
+      }
+      return next;
+    });
+  };
 
   const handleVerifyUnlock = () => {
     const clean = passcodeInput.trim().toLowerCase();
     if (clean === 'sonpapdi') {
       setIsLocked(false);
-      localStorage.setItem('soniya_gallery_locked', 'false');
       setShowUnlockModal(false);
       setPasscodeInput("");
       setPasscodeError("");
-      triggerToast("🔓 Memories unlocked! You can now change photos and videos! ✨");
+      triggerToast("👑 Owner Portal Unlocked! Tap any card/video to upload. 🥳");
     } else {
-      setPasscodeError("❌ Incorrect nickname! Unlocking is secret. 🤫");
+      setPasscodeError("❌ Inappropriate keys. Please try Soniya's special sweet nickname!");
     }
   };
 
@@ -162,7 +275,7 @@ export default function PolaroidGallery() {
     }, 4000);
   };
 
-  // Canvas Image Compression before saving to localStorage
+  // Canvas Image Compression before saving to localStorage and IDB
   const compressAndSaveImage = (id: number, file: File) => {
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -190,11 +303,18 @@ export default function PolaroidGallery() {
           setImages(prev => ({ ...prev, [id]: compressedDataUrl }));
           try {
             localStorage.setItem(`soniya_memory_photo_${id}`, compressedDataUrl);
-            triggerToast(`Photo added successfully to "${MEMORIES.find(m => m.id === id)?.title}"!`);
           } catch (err) {
-            console.warn("Storage quota limit reached, saving in-memory only", err);
-            triggerToast("Memory saved locally! (In-memory storage used)");
+            console.warn("Storage quota limit reached for localStorage", err);
           }
+
+          saveToIDB(`soniya_memory_photo_idb_${id}`, compressedDataUrl)
+            .then(() => {
+              triggerToast(`Photo added successfully to "${MEMORIES.find(m => m.id === id)?.title}"!`);
+            })
+            .catch((err) => {
+              console.error("IDB save error", err);
+              triggerToast("Photo saved locally in current session!");
+            });
         }
       };
       img.src = e.target?.result as string;
@@ -218,10 +338,18 @@ export default function PolaroidGallery() {
       return;
     }
 
-    // Convert file to local object URL so browser plays it directly
-    const videoUrl = URL.createObjectURL(file);
-    setVideos(prev => ({ ...prev, [id]: videoUrl }));
-    triggerToast(`Soniya's video file loaded successfully into Slot ${id}! Play it now! 🍿`);
+    saveBlobToIDB(`soniya_memory_video_${id}`, file)
+      .then(() => {
+        const videoUrl = URL.createObjectURL(file);
+        setVideos(prev => ({ ...prev, [id]: videoUrl }));
+        triggerToast(`Soniya's video saved perfectly in IndexedDB Slot ${id}! Play it now! 🍿`);
+      })
+      .catch((err) => {
+        console.error("Failed to save video to IDB", err);
+        const videoUrl = URL.createObjectURL(file);
+        setVideos(prev => ({ ...prev, [id]: videoUrl }));
+        triggerToast("Video loaded! (Saved in-memory only)");
+      });
   };
 
   const clearImage = (id: number, e: React.MouseEvent) => {
@@ -232,6 +360,7 @@ export default function PolaroidGallery() {
       return next;
     });
     localStorage.removeItem(`soniya_memory_photo_${id}`);
+    deleteFromIDB(`soniya_memory_photo_idb_${id}`);
     triggerToast("Photo removed. Back to lovely illustration!");
   };
 
@@ -242,6 +371,7 @@ export default function PolaroidGallery() {
       delete next[id];
       return next;
     });
+    deleteFromIDB(`soniya_memory_video_${id}`);
     triggerToast("Video slot cleared. Feel free to re-upload anytime.");
   };
 
@@ -252,46 +382,52 @@ export default function PolaroidGallery() {
         <span className="inline-block px-3 py-1 rounded-full border-2 border-brand-dark bg-white text-[10px] font-bold text-brand-deep font-sans tracking-widest uppercase mb-3 shadow-xs">
           Interactive Scrapbook 🌸
         </span>
-        <h3 className="text-3xl md:text-5xl font-cursive font-bold text-brand-dark mb-4 drop-shadow-sm">
+        
+        {/* Hidden 5-click bypass on Title */}
+        <h3 
+          onClick={handleTitleClick}
+          className="text-3xl md:text-5xl font-cursive font-bold text-brand-dark mb-4 drop-shadow-sm select-none cursor-default active:scale-98 transition-transform inline-block px-4 py-1 rounded-xl hover:bg-brand-rose/5"
+          title="Soniya's Personal Gallery"
+        >
           Soniya's Personal Gallery ❤️
         </h3>
         
-        {/* Toggle Lock Guard Control */}
-        <div className="flex justify-center mb-5">
-          {isLocked ? (
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => {
-                setPasscodeInput("");
-                setPasscodeError("");
-                setShowUnlockModal(true);
-              }}
-              className="px-5 py-1.5 bg-brand-deep hover:bg-brand-dark text-white border-2 border-brand-dark rounded-full font-sans text-xs font-bold tracking-wide flex items-center gap-1.5 shadow-md cursor-pointer transition-colors"
-            >
-              <span>🔒 Gallery Locked (🔒 Unlock)</span>
-            </motion.button>
-          ) : (
+        {/* Secret Developer/Owner Portal Bar */}
+        {!isLocked && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="mb-8 p-5 bg-amber-50 border-3 border-dashed border-amber-500 rounded-3xl max-w-xl mx-auto text-center shadow-md animate-pulse"
+          >
+            <div className="flex items-center justify-center gap-2 mb-2">
+              <Sparkles className="h-4 w-4 text-amber-600" />
+              <span className="font-sans text-[11px] font-bold text-amber-800 uppercase tracking-widest">
+                👑 ACTIVE OWNER PORTAL UNLOCKED 👑
+              </span>
+              <Sparkles className="h-4 w-4 text-amber-600" />
+            </div>
+            <p className="font-sans text-xs text-amber-700 font-semibold mb-3">
+              You can now click any card or video slot below to upload your personal photos and videos! They will save persistently in your browser's IndexedDB.
+            </p>
             <motion.button
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
               onClick={() => {
                 setIsLocked(true);
-                localStorage.setItem('soniya_gallery_locked', 'true');
-                triggerToast("Gallery Locked! No one can change Soniya's photos and videos now! 🔒💖");
+                triggerToast("🔒 Owner Portal closed. Gallery locked and secured successfully!");
               }}
-              className="px-5 py-1.5 bg-white hover:bg-brand-light text-brand-dark border-2 border-brand-dark rounded-full font-sans text-xs font-bold tracking-wide flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+              className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-sans text-xs font-bold rounded-full border-2 border-brand-dark cursor-pointer shadow-md transition-colors"
             >
-              <span>🔓 Gallery Editable (🔒 Lock Now)</span>
+              🔒 Complete Uploads & LOCK NOW
             </motion.button>
-          )}
-        </div>
+          </motion.div>
+        )}
 
         <p className="font-handwritten text-lg md:text-xl text-brand-deep max-w-lg mx-auto text-center leading-relaxed">
-          I've pre-designed elements to match the exact photos & videos you gave me! 
-          <strong className="block text-brand-dark mt-1 text-sm font-sans bg-brand-light/50 py-1.5 px-4 rounded-xl border border-dashed border-brand-rose">
+          Sweet visual chronicles of our lovely princess, Soniya!
+          <strong className="block text-brand-dark mt-2.5 text-xs font-sans bg-brand-light/40 py-2 px-4 rounded-2xl border border-dashed border-brand-rose">
             {isLocked 
-              ? "🔒 Gallery has been locked to keep your beautiful uploads safe forever!"
+              ? "🔒 Gallery is permanently protected to keep your sweet moments safe!"
               : "👉 Tap on any card or box below to upload the matching photo/video of Soniya!"
             }
           </strong>
@@ -311,13 +447,15 @@ export default function PolaroidGallery() {
               whileInView={{ opacity: 1, y: 0, scale: 1 }}
               viewport={{ once: true, margin: "-50px" }}
               transition={{ delay: idx * 0.08, type: 'spring', stiffness: 90, damping: 14 }}
-              className={`relative bg-white border-2 border-brand-dark p-3 pb-7 rounded-sm shadow-md max-w-[250px] w-full mx-auto flex flex-col justify-between cursor-pointer group select-none transition-colors duration-200 ${
-                isDragging ? 'bg-brand-light/40 border-dashed scale-102 border-brand-deep' : 'hover:border-brand-deep'
+              className={`relative bg-white border-2 border-brand-dark p-3 pb-7 rounded-sm shadow-md max-w-[250px] w-full mx-auto flex flex-col justify-between select-none transition-all duration-200 ${
+                isLocked ? 'cursor-default' : 'cursor-pointer hover:border-brand-deep hover:scale-[1.01]'
+              } ${
+                isDragging && !isLocked ? 'bg-brand-light/40 border-dashed scale-102 border-brand-deep' : ''
               }`}
               style={{ rotate: `${card.tilt}deg` }}
               onClick={() => {
                 if (isLocked) {
-                  triggerToast("🔒 Soniya's gallery is locked! Toggle the lock button above to edit memories.");
+                  triggerToast("💖 Soniya's precious memory card is beautifully protected! ✨");
                   return;
                 }
                 imageInputRefs.current[card.id]?.click();
@@ -333,7 +471,6 @@ export default function PolaroidGallery() {
                 e.preventDefault();
                 setDragOverImageId(null);
                 if (isLocked) {
-                  triggerToast("🔒 This gallery is locked!");
                   return;
                 }
                 const file = e.dataTransfer.files?.[0];
@@ -346,6 +483,7 @@ export default function PolaroidGallery() {
                 ref={el => { imageInputRefs.current[card.id] = el }}
                 accept="image/*"
                 className="hidden"
+                disabled={isLocked}
                 onChange={(e) => handleImageFileChange(card.id, e.target.files?.[0])}
               />
 
@@ -511,7 +649,7 @@ export default function PolaroidGallery() {
             Sweetest Diary Videos! ✨
           </h4>
           <p className="font-handwritten text-base text-brand-deep max-w-sm mx-auto leading-relaxed mt-2">
-            Upload the real beautiful MP4 or MOV video clips of Soniya to play them on this page!
+            These beautiful and magical custom video diaries of Soniya are locked and playing continuously!
           </p>
         </div>
 
@@ -538,7 +676,6 @@ export default function PolaroidGallery() {
                   e.preventDefault();
                   setDragOverVideoId(null);
                   if (isLocked) {
-                    triggerToast("🔒 This gallery is locked!");
                     return;
                   }
                   const file = e.dataTransfer.files?.[0];
@@ -550,6 +687,7 @@ export default function PolaroidGallery() {
                   id={`video-upload-input-${slot.id}`}
                   accept="video/*"
                   className="hidden"
+                  disabled={isLocked}
                   onChange={(e) => handleVideoFileChange(slot.id, e.target.files?.[0])}
                 />
 
@@ -583,10 +721,10 @@ export default function PolaroidGallery() {
                     />
                   ) : (
                     <div 
-                      className="absolute inset-0 flex flex-col items-center justify-center p-4 cursor-pointer group"
+                      className="absolute inset-0 flex flex-col items-center justify-center p-4 select-none"
                       onClick={() => {
                         if (isLocked) {
-                          triggerToast("🔒 Soniya's video gallery is locked! Toggle the lock button above to unlock.");
+                          triggerToast("🍿 Soniya's personal vlogs are locked to remain secure! ✨");
                           return;
                         }
                         document.getElementById(`video-upload-input-${slot.id}`)?.click();
@@ -595,13 +733,13 @@ export default function PolaroidGallery() {
                       <motion.div
                         animate={{ scale: [1, 1.1, 1] }}
                         transition={{ repeat: Infinity, duration: 3 }}
-                        className="h-12 w-12 rounded-full bg-white/90 shadow border-2 border-brand-dark flex items-center justify-center text-brand-deep group-hover:bg-brand-deep group-hover:text-white transition-all mb-3"
+                        className="h-12 w-12 rounded-full bg-white/90 shadow border-2 border-brand-dark flex items-center justify-center text-brand-deep mb-3"
                       >
                         <Play className="h-5 w-5 fill-current ml-0.5" />
                       </motion.div>
 
                       <p className="font-sans text-xs font-bold text-white tracking-wide uppercase">
-                        {isLocked ? "🎥 Reel Locked" : "Drag or Upload Soniya's Video"}
+                        {isLocked ? "🎥 Reel Protected" : "Drag or Upload Soniya's Video"}
                       </p>
                       <p className="font-sans text-[9px] text-white/70 px-4 mt-1 leading-tight line-clamp-2">
                         {slot.description}
@@ -613,8 +751,8 @@ export default function PolaroidGallery() {
                           <span>Choose Video File</span>
                         </span>
                       ) : (
-                        <span className="mt-4 px-3 py-1 bg-gray-700 border border-gray-600 text-gray-400 rounded-full font-sans text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 bg-neutral-900">
-                          <span>🔒 Memories Protected</span>
+                        <span className="mt-4 px-3 py-1 bg-neutral-900/80 border border-neutral-700 text-gray-400 rounded-full font-sans text-[9px] font-bold uppercase tracking-wider flex items-center gap-1">
+                          <span>🔒 Live Stream Secured</span>
                         </span>
                       )}
                     </div>
